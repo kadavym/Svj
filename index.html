@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="SVJ Schůze">
+    <title>SVJ - Správa schůzí</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        input, textarea, select {
+            -webkit-user-select: text;
+            user-select: text;
+        }
+        .app-container {
+            min-height: 100vh;
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        
+        // Fraction utilities
+        const gcd = (a, b) => b === 0 ? a : gcd(b, a % b);
+        
+        const simplifyFraction = (numerator, denominator) => {
+            if (denominator === 0) return { num: 0, den: 1 };
+            const divisor = gcd(Math.abs(numerator), Math.abs(denominator));
+            return {
+                num: numerator / divisor,
+                den: denominator / divisor
+            };
+        };
+        
+        const fractionToPercent = (num, den) => {
+            if (den === 0) return 0;
+            return (num / den) * 100;
+        };
+        
+        const percentToFraction = (percent) => {
+            const decimal = percent / 100;
+            const precision = 1000000;
+            const numerator = Math.round(decimal * precision);
+            return simplifyFraction(numerator, precision);
+        };
+        
+        const addFractions = (fractions) => {
+            if (fractions.length === 0) return { num: 0, den: 1 };
+            
+            const lcm = fractions.reduce((acc, f) => {
+                const gcdVal = gcd(acc, f.den);
+                return (acc * f.den) / gcdVal;
+            }, 1);
+            
+            const numerator = fractions.reduce((sum, f) => {
+                return sum + (f.num * lcm / f.den);
+            }, 0);
+            
+            return simplifyFraction(numerator, lcm);
+        };
+        
+        // Icons
+        const UsersIcon = () => (
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+            </svg>
+        );
+        
+        const CheckIcon = () => (
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+        );
+        
+        const VoteIcon = () => (
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+            </svg>
+        );
+        
+        const PlusIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+            </svg>
+        );
+        
+        const XIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+        );
+        
+        const EditIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+            </svg>
+        );
+        
+        const TrashIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+        );
+        
+        const AlertIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+        );
+        
+        const CheckCircleIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+        );
+
+        // Main App Component
+        function SVJApp() {
+            const [owners, setOwners] = useState([]);
+            const [questions, setQuestions] = useState([]);
+            const [activeTab, setActiveTab] = useState('owners');
+            const [showOwnerModal, setShowOwnerModal] = useState(false);
+            const [showQuestionModal, setShowQuestionModal] = useState(false);
+            const [editingOwner, setEditingOwner] = useState(null);
+            const [editingQuestion, setEditingQuestion] = useState(null);
+            
+            // Load from localStorage
+            useEffect(() => {
+                const savedOwners = localStorage.getItem('svj_owners');
+                const savedQuestions = localStorage.getItem('svj_questions');
+                if (savedOwners) setOwners(JSON.parse(savedOwners));
+                if (savedQuestions) setQuestions(JSON.parse(savedQuestions));
+            }, []);
+            
+            // Save to localStorage
+            useEffect(() => {
+                localStorage.setItem('svj_owners', JSON.stringify(owners));
+            }, [owners]);
+            
+            useEffect(() => {
+                localStorage.setItem('svj_questions', JSON.stringify(questions));
+            }, [questions]);
+            
+            const totalShare = addFractions(owners.map(o => o.share));
+            const totalPercent = fractionToPercent(totalShare.num, totalShare.den);
+            const isTotal100 = Math.abs(totalPercent - 100) < 0.01;
+            
+            const presentOwners = owners.filter(o => o.isPresent);
+            const presentShare = addFractions(presentOwners.map(o => o.share));
+            const presentPercent = fractionToPercent(presentShare.num, presentShare.den);
+            
+            return (
+                <div className="app-container bg-gray-50 min-h-screen">
+                    {/* Header */}
+                    <div className="bg-blue-600 text-white p-4 shadow-lg">
+                        <h1 className="text-2xl font-bold text-center">SVJ Schůze</h1>
+                        
+                        {/* Total check */}
+                        <div className="mt-3 flex items-center justify-center gap-2 text-sm">
+                            {isTotal100 ? (
+                                <>
+                                    <CheckCircleIcon />
+                                    <span>Součet podílů: {totalShare.num}/{totalShare.den} = 100%</span>
+                                </>
+                            ) : (
+                                <>
+                                    <AlertIcon />
+                                    <span>Součet podílů: {totalShare.num}/{totalShare.den} = {totalPercent.toFixed(2)}%</span>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                    
+                    {/* Tabs */}
+                    <div className="flex bg-white border-b">
+                        <button
+                            onClick={() => setActiveTab('owners')}
+                            className={`flex-1 py-4 px-4 text-center font-medium ${
+                                activeTab === 'owners' 
+                                    ? 'text-blue-600 border-b-2 border-blue-600' 
+                                    : 'text-gray-500'
+                            }`}
+                        >
+                            <div className="flex items-center justify-center gap-2">
+                                <UsersIcon />
+                                <span>Vlastníci</span>
+                            </div>
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('attendance')}
+                            className={`flex-1 py-4 px-4 text-center font-medium ${
+                                activeTab === 'attendance' 
+                                    ? 'text-blue-600 border-b-2 border-blue-600' 
+                                    : 'text-gray-500'
+                            }`}
+                        >
+                            <div className="flex items-center justify-center gap-2">
+                                <CheckIcon />
+                                <span>Přítomnost</span>
+                            </div>
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('voting')}
+                            className={`flex-1 py-4 px-4 text-center font-medium ${
+                                activeTab === 'voting' 
+                                    ? 'text-blue-600 border-b-2 border-blue-600' 
+                                    : 'text-gray-500'
+                            }`}
+                        >
+                            <div className="flex items-center justify-center gap-2">
+                                <VoteIcon />
+                                <span>Hlasování</span>
+                            </div>
+                        </button>
+                    </div>
+                    
+                    {/* Content */}
+                    <div className="p-4">
+                        {activeTab === 'owners' && (
+                            <OwnersTab 
+                                owners={owners} 
+                                setOwners={setOwners}
+                                setShowOwnerModal={setShowOwnerModal}
+                                setEditingOwner={setEditingOwner}
+                            />
+                        )}
+                        {activeTab === 'attendance' && (
+                            <AttendanceTab 
+                                owners={owners} 
+                                setOwners={setOwners}
+                                presentShare={presentShare}
+                                presentPercent={presentPercent}
+                            />
+                        )}
+                        {activeTab === 'voting' && (
+                            <VotingTab 
+                                questions={questions}
+                                setQuestions={setQuestions}
+                                owners={owners}
+                                setShowQuestionModal={setShowQuestionModal}
+                                setEditingQuestion={setEditingQuestion}
+                            />
+                        )}
+                    </div>
+                    
+                    {/* Modals */}
+                    {showOwnerModal && (
+                        <OwnerModal 
+                            onClose={() => {
+                                setShowOwnerModal(false);
+                                setEditingOwner(null);
+                            }}
+                            onSave={(owner) => {
+                                if (editingOwner) {
+                                    setOwners(owners.map(o => o.id === editingOwner.id ? owner : o));
+                                } else {
+                                    setOwners([...owners, owner]);
+                                }
+                                setShowOwnerModal(false);
+                                setEditingOwner(null);
+                            }}
+                            editingOwner={editingOwner}
+                        />
+                    )}
+                    
+                    {showQuestionModal && (
+                        <QuestionModal 
+                            onClose={() => {
+                                setShowQuestionModal(false);
+                                setEditingQuestion(null);
+                            }}
+                            onSave={(question) => {
+                                if (editingQuestion) {
+                                    setQuestions(questions.map(q => q.id === editingQuestion.id ? question : q));
+                                } else {
+                                    setQuestions([...questions, question]);
+                                }
+                                setShowQuestionModal(false);
+                                setEditingQuestion(null);
+                            }}
+                            editingQuestion={editingQuestion}
+                        />
+                    )}
+                </div>
+            );
+        }
+        
+        // Owners Tab
+        function OwnersTab({ owners, setOwners, setShowOwnerModal, setEditingOwner }) {
+            return (
+                <div>
+                    <div className="flex justify-between items-center mb-4">
+                        <h2 className="text-xl font-bold">Vlastníci ({owners.length})</h2>
+                        <button
+                            onClick={() => setShowOwnerModal(true)}
+                            className="bg-blue-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 active:bg-blue-700"
+                        >
+                            <PlusIcon />
+                            Přidat
+                        </button>
+                    </div>
+                    
+                    {owners.length === 0 ? (
+                        <div className="text-center py-12 text-gray-500">
+                            <UsersIcon />
+                            <p className="mt-2">Zatím nejsou přidáni žádní vlastníci</p>
+                        </div>
+                    ) : (
+                        <div className="space-y-3">
+                            {owners.map(owner => (
+                                <div key={owner.id} className="bg-white rounded-lg shadow p-4">
+                                    <div className="flex justify-between items-start">
+                                        <div className="flex-1">
+                                            <h3 className="font-semibold text-lg">{owner.name}</h3>
+                                            <p className="text-gray-600 text-sm mt-1">
+                                                Podíl: {owner.share.num}/{owner.share.den} 
+                                                <span className="ml-2">
+                                                    ({fractionToPercent(owner.share.num, owner.share.den).toFixed(4)}%)
+                                                </span>
+                                            </p>
+                                        </div>
+                                        <div className="flex gap-2">
+                                            <button
+                                                onClick={() => {
+                                                    setEditingOwner(owner);
+                                                    setShowOwnerModal(true);
+                                                }}
+                                                className="p-2 text-blue-600 hover:bg-blue-50 rounded active:bg-blue-100"
+                                            >
+                                                <EditIcon />
+                                            </button>
+                                            <button
+                                                onClick={() => {
+                                                    if (confirm(`Smazat vlastníka ${owner.name}?`)) {
+                                                        setOwners(owners.filter(o => o.id !== owner.id));
+                                                    }
+                                                }}
+                                                className="p-2 text-red-600 hover:bg-red-50 rounded active:bg-red-100"
+                                            >
+                                                <TrashIcon />
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+        
+        // Attendance Tab
+        function AttendanceTab({ owners, setOwners, presentShare, presentPercent }) {
+            const toggleAll = (isPresent) => {
+                setOwners(owners.map(o => ({ ...o, isPresent })));
+            };
+            
+            return (
+                <div>
+                    <div className="flex justify-between items-center mb-4">
+                        <h2 className="text-xl font-bold">Přítomnost</h2>
+                        <div className="flex gap-2">
+                            <button
+                                onClick={() => toggleAll(true)}
+                                className="px-3 py-1 bg-green-600 text-white rounded text-sm active:bg-green-700"
+                            >
+                                Všichni
+                            </button>
+                            <button
+                                onClick={() => toggleAll(false)}
+                                className="px-3 py-1 bg-gray-600 text-white rounded text-sm active:bg-gray-700"
+                            >
+                                Nikdo
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div className="bg-blue-50 rounded-lg p-4 mb-4 border-2 border-blue-200">
+                        <div className="text-center">
+                            <div className="text-3xl font-bold text-blue-600">
+                                {presentShare.num}/{presentShare.den}
+                            </div>
+                            <div className="text-lg text-gray-700 mt-1">
+                                {presentPercent.toFixed(2)}% přítomno
+                            </div>
+                        </div>
+                    </div>
+                    
+                    {owners.length === 0 ? (
+                        <div className="text-center py-12 text-gray-500">
+                            <p>Nejprve přidejte vlastníky</p>
+                        </div>
+                    ) : (
+                        <div className="space-y-3">
+                            {owners.map(owner => (
+                                <div 
+                                    key={owner.id} 
+                                    className={`rounded-lg shadow p-4 transition-colors ${
+                                        owner.isPresent ? 'bg-green-50 border-2 border-green-500' : 'bg-white'
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between">
+                                        <div className="flex-1">
+                                            <h3 className="font-semibold text-lg">{owner.name}</h3>
+                                            <p className="text-gray-600 text-sm">
+                                                {owner.share.num}/{owner.share.den} • {fractionToPercent(owner.share.num, owner.share.den).toFixed(2)}%
+                                            </p>
+                                        </div>
+                                        <button
+                                            onClick={() => {
+                                                setOwners(owners.map(o => 
+                                                    o.id === owner.id ? { ...o, isPresent: !o.isPresent } : o
+                                                ));
+                                            }}
+                                            className={`px-6 py-2 rounded-lg font-medium ${
+                                                owner.isPresent 
+                                                    ? 'bg-green-600 text-white active:bg-green-700' 
+                                                    : 'bg-gray-200 text-gray-700 active:bg-gray-300'
+                                            }`}
+                                        >
+                                            {owner.isPresent ? 'Přítomen' : 'Nepřítomen'}
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+        
+        // Voting Tab
+        function VotingTab({ questions, setQuestions, owners, setShowQuestionModal, setEditingQuestion }) {
+            const [selectedQuestion, setSelectedQuestion] = useState(null);
+            
+            if (selectedQuestion) {
+                return (
+                    <QuestionDetail 
+                        question={selectedQuestion}
+                        owners={owners}
+                        onBack={() => setSelectedQuestion(null)}
+                        onVote={(ownerId, vote) => {
+                            setQuestions(questions.map(q => {
+                                if (q.id === selectedQuestion.id) {
+                                    const newVotes = { ...q.votes, [ownerId]: vote };
+                                    return { ...q, votes: newVotes };
+                                }
+                                return q;
+                            }));
+                            setSelectedQuestion({
+                                ...selectedQuestion,
+                                votes: { ...selectedQuestion.votes, [ownerId]: vote }
+                            });
+                        }}
+                    />
+                );
+            }
+            
+            return (
+                <div>
+                    <div className="flex justify-between items-center mb-4">
+                        <h2 className="text-xl font-bold">Otázky k hlasování</h2>
+                        <button
+                            onClick={() => setShowQuestionModal(true)}
+                            className="bg-blue-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 active:bg-blue-700"
+                        >
+                            <PlusIcon />
+                            Přidat
+                        </button>
+                    </div>
+                    
+                    {questions.length === 0 ? (
+                        <div className="text-center py-12 text-gray-500">
+                            <VoteIcon />
+                            <p className="mt-2">Zatím nejsou přidány žádné otázky</p>
+                        </div>
+                    ) : (
+                        <div className="space-y-3">
+                            {questions.map(question => {
+                                const presentOwners = owners.filter(o => o.isPresent);
+                                const votedCount = presentOwners.filter(o => question.votes[o.id]).length;
+                                
+                                return (
+                                    <div key={question.id} className="bg-white rounded-lg shadow p-4">
+                                        <div className="flex justify-between items-start mb-2">
+                                            <div className="flex-1">
+                                                <h3 className="font-semibold">{question.text}</h3>
+                                                <p className="text-sm text-gray-600 mt-1">{question.quorum}</p>
+                                            </div>
+                                            <div className="flex gap-2">
+                                                <button
+                                                    onClick={() => {
+                                                        setEditingQuestion(question);
+                                                        setShowQuestionModal(true);
+                                                    }}
+                                                    className="p-2 text-blue-600 hover:bg-blue-50 rounded active:bg-blue-100"
+                                                >
+                                                    <EditIcon />
+                                                </button>
+                                                <button
+                                                    onClick={() => {
+                                                        if (confirm('Smazat otázku?')) {
+                                                            setQuestions(questions.filter(q => q.id !== question.id));
+                                                        }
+                                                    }}
+                                                    className="p-2 text-red-600 hover:bg-red-50 rounded active:bg-red-100"
+                                                >
+                                                    <TrashIcon />
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div className="text-sm text-gray-600 mb-3">
+                                            Hlasovalo: {votedCount}/{presentOwners.length}
+                                        </div>
+                                        <button
+                                            onClick={() => setSelectedQuestion(question)}
+                                            className="w-full bg-blue-600 text-white py-2 rounded-lg active:bg-blue-700"
+                                        >
+                                            Hlasovat
+                                        </button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+        
+        // Question Detail
+        function QuestionDetail({ question, owners, onBack, onVote }) {
+            const presentOwners = owners.filter(o => o.isPresent);
+            
+            const yesVotes = presentOwners.filter(o => question.votes[o.id] === 'yes');
+            const noVotes = presentOwners.filter(o => question.votes[o.id] === 'no');
+            const abstainVotes = presentOwners.filter(o => question.votes[o.id] === 'abstain');
+            
+            const yesShare = addFractions(yesVotes.map(o => o.share));
+            const noShare = addFractions(noVotes.map(o => o.share));
+            const abstainShare = addFractions(abstainVotes.map(o => o.share));
+            
+            const yesPercent = fractionToPercent(yesShare.num, yesShare.den);
+            const noPercent = fractionToPercent(noShare.num, noShare.den);
+            const abstainPercent = fractionToPercent(abstainShare.num, abstainShare.den);
+            
+            const allVoted = presentOwners.every(o => question.votes[o.id]);
+            
+            let requiredPercent = 50;
+            let baseShare = { num: 1, den: 1 };
+            
+            if (question.quorum.includes('75%')) {
+                requiredPercent = 75;
+            }
+            
+            if (question.quorum.includes('ze všech')) {
+                const totalShare = addFractions(owners.map(o => o.share));
+                baseShare = totalShare;
+            } else {
+                const presentShare = addFractions(presentOwners.map(o => o.share));
+                baseShare = presentShare;
+            }
+            
+            const requiredShare = simplifyFraction(
+                Math.ceil(baseShare.num * requiredPercent / 100),
+                baseShare.den
+            );
+            
+            const passed = yesPercent >= requiredPercent;
+            
+            return (
+                <div>
+                    <button
+                        onClick={onBack}
+                        className="mb-4 text-blue-600 flex items-center gap-2"
+                    >
+                        ← Zpět
+                    </button>
+                    
+                    <div className="bg-white rounded-lg shadow p-4 mb-4">
+                        <h3 className="font-semibold text-lg mb-2">{question.text}</h3>
+                        <p className="text-sm text-gray-600">Kvorum: {question.quorum}</p>
+                    </div>
+                    
+                    <h4 className="font-semibold mb-3">Hlasy přítomných vlastníků</h4>
+                    
+                    <div className="space-y-3 mb-6">
+                        {presentOwners.map(owner => (
+                            <div key={owner.id} className="bg-white rounded-lg shadow p-4">
+                                <div className="mb-2">
+                                    <div className="font-semibold">{owner.name}</div>
+                                    <div className="text-sm text-gray-600">
+                                        {owner.share.num}/{owner.share.den} • {fractionToPercent(owner.share.num, owner.share.den).toFixed(2)}%
+                                    </div>
+                                </div>
+                                <div className="flex gap-2">
+                                    <button
+                                        onClick={() => onVote(owner.id, 'yes')}
+                                        className={`flex-1 py-2 rounded ${
+                                            question.votes[owner.id] === 'yes'
+                                                ? 'bg-green-600 text-white'
+                                                : 'bg-gray-200 text-gray-700'
+                                        }`}
+                                    >
+                                        Ano
+                                    </button>
+                                    <button
+                                        onClick={() => onVote(owner.id, 'no')}
+                                        className={`flex-1 py-2 rounded ${
+                                            question.votes[owner.id] === 'no'
+                                                ? 'bg-red-600 text-white'
+                                                : 'bg-gray-200 text-gray-700'
+                                        }`}
+                                    >
+                                        Ne
+                                    </button>
+                                    <button
+                                        onClick={() => onVote(owner.id, 'abstain')}
+                                        className={`flex-1 py-2 rounded ${
+                                            question.votes[owner.id] === 'abstain'
+                                                ? 'bg-gray-600 text-white'
+                                                : 'bg-gray-200 text-gray-700'
+                                        }`}
+                                    >
+                                        Zdržel se
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                    
+                    {!allVoted && (
+                        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3 mb-4 flex items-start gap-2">
+                            <AlertIcon />
+                            <span className="text-sm">Nehlasovali všichni přítomní vlastníci</span>
+                        </div>
+                    )}
+                    
+                    <div className="bg-white rounded-lg shadow p-4">
+                        <h4 className="font-semibold mb-3">Výsledky hlasování</h4>
+                        
+                        <div className="space-y-3 mb-4">
+                            <div>
+                                <div className="flex justify-between text-sm mb-1">
+                                    <span>Ano:</span>
+                                    <span className="font-semibold">{yesShare.num}/{yesShare.den} = {yesPercent.toFixed(2)}%</span>
+                                </div>
+                                <div className="w-full bg-gray-200 rounded-full h-2">
+                                    <div 
+                                        className="bg-green-600 h-2 rounded-full"
+                                        style={{ width: `${Math.min(yesPercent, 100)}%` }}
+                                    />
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <div className="flex justify-between text-sm mb-1">
+                                    <span>Ne:</span>
+                                    <span className="font-semibold">{noShare.num}/{noShare.den} = {noPercent.toFixed(2)}%</span>
+                                </div>
+                                <div className="w-full bg-gray-200 rounded-full h-2">
+                                    <div 
+                                        className="bg-red-600 h-2 rounded-full"
+                                        style={{ width: `${Math.min(noPercent, 100)}%` }}
+                                    />
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <div className="flex justify-between text-sm mb-1">
+                                    <span>Zdržel se:</span>
+                                    <span className="font-semibold">{abstainShare.num}/{abstainShare.den} = {abstainPercent.toFixed(2)}%</span>
+                                </div>
+                                <div className="w-full bg-gray-200 rounded-full h-2">
+                                    <div 
+                                        className="bg-gray-600 h-2 rounded-full"
+                                        style={{ width: `${Math.min(abstainPercent, 100)}%` }}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div className={`p-4 rounded-lg ${passed ? 'bg-green-50 border-2 border-green-500' : 'bg-red-50 border-2 border-red-500'}`}>
+                            <div className="text-sm mb-2">
+                                <div>Potřebné kvorum: {requiredPercent}%</div>
+                                <div>Hlasů PRO: {yesPercent.toFixed(2)}%</div>
+                            </div>
+                            <div className={`text-lg font-bold ${passed ? 'text-green-700' : 'text-red-700'}`}>
+                                {passed ? '✓ PŘIJATO' : '✗ NEPŘIJATO'}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+        
+        // Owner Modal
+        function OwnerModal({ onClose, onSave, editingOwner }) {
+            const [name, setName] = useState(editingOwner?.name || '');
+            const [inputMode, setInputMode] = useState('fraction');
+            const [numerator, setNumerator] = useState(editingOwner?.share.num.toString() || '');
+            const [denominator, setDenominator] = useState(editingOwner?.share.den.toString() || '');
+            const [percent, setPercent] = useState(
+                editingOwner ? fractionToPercent(editingOwner.share.num, editingOwner.share.den).toString() : ''
+            );
+            
+            const handleSave = () => {
+                if (!name.trim()) {
+                    alert('Zadejte jméno vlastníka');
+                    return;
+                }
+                
+                let share;
+                if (inputMode === 'fraction') {
+                    const num = parseInt(numerator) || 0;
+                    const den = parseInt(denominator) || 1;
+                    share = simplifyFraction(num, den);
+                } else {
+                    const pct = parseFloat(percent) || 0;
+                    share = percentToFraction(pct);
+                }
+                
+                onSave({
+                    id: editingOwner?.id || Date.now().toString(),
+                    name: name.trim(),
+                    share,
+                    isPresent: editingOwner?.isPresent || false
+                });
+            };
+            
+            const previewFraction = inputMode === 'fraction'
+                ? simplifyFraction(parseInt(numerator) || 0, parseInt(denominator) || 1)
+                : percentToFraction(parseFloat(percent) || 0);
+            
+            const previewPercent = fractionToPercent(previewFraction.num, previewFraction.den);
+            
+            return (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+                    <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6">
+                        <div className="flex justify-between items-center mb-4">
+                            <h3 className="text-xl font-bold">
+                                {editingOwner ? 'Upravit vlastníka' : 'Nový vlastník'}
+                            </h3>
+                            <button onClick={onClose} className="text-gray-500">
+                                <XIcon />
+                            </button>
+                        </div>
+                        
+                        <div className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium mb-1">Jméno vlastníka</label>
+                                <input
+                                    type="text"
+                                    value={name}
+                                    onChange={(e) => setName(e.target.value)}
+                                    className="w-full px-3 py-2 border rounded-lg"
+                                    placeholder="Jan Novák"
+                                />
+                            </div>
+                            
+                            <div>
+                                <label className="block text-sm font-medium mb-2">Způsob zadání</label>
+                                <div className="flex gap-2">
+                                    <button
+                                        onClick={() => setInputMode('fraction')}
+                                        className={`flex-1 py-2 rounded ${
+                                            inputMode === 'fraction'
+                                                ? 'bg-blue-600 text-white'
+                                                : 'bg-gray-200 text-gray-700'
+                                        }`}
+                                    >
+                                        Zlomek
+                                    </button>
+                                    <button
+                                        onClick={() => setInputMode('percent')}
+                                        className={`flex-1 py-2 rounded ${
+                                            inputMode === 'percent'
+                                                ? 'bg-blue-600 text-white'
+                                                : 'bg-gray-200 text-gray-700'
+                                        }`}
+                                    >
+                                        Procenta
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            {inputMode === 'fraction' ? (
+                                <div>
+                                    <label className="block text-sm font-medium mb-1">Podíl jako zlomek</label>
+                                    <div className="flex items-center gap-2">
+                                        <input
+                                            type="number"
+                                            value={numerator}
+                                            onChange={(e) => setNumerator(e.target.value)}
+                                            className="flex-1 px-3 py-2 border rounded-lg text-center"
+                                            placeholder="1"
+                                        />
+                                        <span className="text-xl">/</span>
+                                        <input
+                                            type="number"
+                                            value={denominator}
+                                            onChange={(e) => setDenominator(e.target.value)}
+                                            className="flex-1 px-3 py-2 border rounded-lg text-center"
+                                            placeholder="4"
+                                        />
+                                    </div>
+                                </div>
+                            ) : (
+                                <div>
+                                    <label className="block text-sm font-medium mb-1">Podíl v procentech</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        value={percent}
+                                        onChange={(e) => setPercent(e.target.value)}
+                                        className="w-full px-3 py-2 border rounded-lg"
+                                        placeholder="25.00"
+                                    />
+                                </div>
+                            )}
+                            
+                            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                                <div className="text-sm font-medium mb-1">Náhled</div>
+                                <div className="text-sm">
+                                    Zjednodušený zlomek: {previewFraction.num}/{previewFraction.den}
+                                </div>
+                                <div className="text-sm">
+                                    Procenta: {previewPercent.toFixed(4)}%
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div className="flex gap-3 mt-6">
+                            <button
+                                onClick={onClose}
+                                className="flex-1 px-4 py-2 border rounded-lg"
+                            >
+                                Zrušit
+                            </button>
+                            <button
+                                onClick={handleSave}
+                                className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg active:bg-blue-700"
+                            >
+                                {editingOwner ? 'Uložit' : 'Přidat'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+        
+        // Question Modal
+        function QuestionModal({ onClose, onSave, editingQuestion }) {
+            const [text, setText] = useState(editingQuestion?.text || '');
+            const [quorum, setQuorum] = useState(editingQuestion?.quorum || '50% z přítomných');
+            
+            const quorumOptions = [
+                '50% z přítomných',
+                '75% z přítomných',
+                '50% ze všech',
+                '75% ze všech'
+            ];
+            
+            const handleSave = () => {
+                if (!text.trim()) {
+                    alert('Zadejte text otázky');
+                    return;
+                }
+                
+                onSave({
+                    id: editingQuestion?.id || Date.now().toString(),
+                    text: text.trim(),
+                    quorum,
+                    votes: editingQuestion?.votes || {}
+                });
+            };
+            
+            return (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+                    <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6">
+                        <div className="flex justify-between items-center mb-4">
+                            <h3 className="text-xl font-bold">
+                                {editingQuestion ? 'Upravit otázku' : 'Nová otázka'}
+                            </h3>
+                            <button onClick={onClose} className="text-gray-500">
+                                <XIcon />
+                            </button>
+                        </div>
+                        
+                        <div className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium mb-1">Text otázky</label>
+                                <textarea
+                                    value={text}
+                                    onChange={(e) => setText(e.target.value)}
+                                    className="w-full px-3 py-2 border rounded-lg"
+                                    rows="3"
+                                    placeholder="Např. Schválit rekonstrukci výtahu"
+                                />
+                            </div>
+                            
+                            <div>
+                                <label className="block text-sm font-medium mb-1">Typ kvora</label>
+                                <select
+                                    value={quorum}
+                                    onChange={(e) => setQuorum(e.target.value)}
+                                    className="w-full px-3 py-2 border rounded-lg"
+                                >
+                                    {quorumOptions.map(option => (
+                                        <option key={option} value={option}>{option}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        </div>
+                        
+                        <div className="flex gap-3 mt-6">
+                            <button
+                                onClick={onClose}
+                                className="flex-1 px-4 py-2 border rounded-lg"
+                            >
+                                Zrušit
+                            </button>
+                            <button
+                                onClick={handleSave}
+                                className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg active:bg-blue-700"
+                            >
+                                {editingQuestion ? 'Uložit' : 'Přidat'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+        
+        // Render app
+        ReactDOM.render(<SVJApp />, document.getElementById('root'));
+    </script>
+</body>
+</html>
